@@ -325,7 +325,7 @@ html,body{height:100%;background:#F0F2F5;font-family:-apple-system,'Segoe UI',sa
 <div class="mo" id="mo">
   <div class="md">
     <div class="mh"></div>
-    <div class="mt">Nuevo gasto <span id="modal-mes-lbl" style="font-size:13px;font-weight:500;color:var(--gm)"></span></div>
+    <div class="mt"><span id="modal-title">Nuevo gasto</span> <span id="modal-mes-lbl" style="font-size:13px;font-weight:500;color:var(--gm)"></span></div>
     <div class="fg"><label class="fl">Monto</label><input type="number" class="fi fb2" id="im" placeholder="$0" inputmode="numeric"></div>
     <div class="fg"><label class="fl">Descripción</label><input type="text" class="fi" id="id2" placeholder="ej. Supermercado, Uber..."></div>
     <div class="fg"><label class="fl">Categoría</label><div class="chips" id="ccat"><div class="chip" data-v="Necesidad" onclick="selC('cat',this,'cn')">🏠 Necesidad</div><div class="chip" data-v="Gusto" onclick="selC('cat',this,'cg')">🎉 Gusto</div><div class="chip" data-v="Ahorro" onclick="selC('cat',this,'ca')">💰 Ahorro</div></div></div>
@@ -371,7 +371,8 @@ html,body{height:100%;background:#F0F2F5;font-family:-apple-system,'Segoe UI',sa
       </div>
       <div id="split-warn" style="font-size:12px;color:var(--r);margin-top:6px;display:none">⚠️ Los porcentajes deben sumar 100%</div>
     </div>
-    <button class="btn btt" onclick="saveG()">Guardar gasto</button>
+    <button class="btn btt" id="btn-save" onclick="saveG()">Guardar gasto</button>
+    <button class="btn btr" id="btn-del" style="display:none" onclick="delEdit()">🗑️ Eliminar gasto</button>
     <button class="btn btg" onclick="closeM()">Cancelar</button>
   </div>
 </div>
@@ -396,6 +397,7 @@ html,body{height:100%;background:#F0F2F5;font-family:-apple-system,'Segoe UI',sa
 <div class="toast" id="toast"></div>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 <script>
 // ══════════════════════════════════════
 // DEFAULTS (fallback si no hay ingreso registrado)
@@ -405,7 +407,7 @@ const DEF={f:{ing:2700000,nom:'Felipe'},v:{ing:881624,nom:'Vannia'}};
 // ══════════════════════════════════════
 // STATE
 // ══════════════════════════════════════
-let S={per:'f',mo:0,gastos:{},ingresos:{},cierres:{},liquidaciones:{},form:{cat:null,sub:null,who:'Felipe',pct:0},db:null};
+let S={editId:null,per:'f',mo:0,gastos:{},ingresos:{},cierres:{},liquidaciones:{},form:{cat:null,sub:null,who:'Felipe',pct:0},db:null};
 
 // ══════════════════════════════════════
 // QUIÉN INGRESA (identidad de este celular)
@@ -468,10 +470,15 @@ function initFB(cfg){
     // Escuchar gastos, ingresos y cierres en paralelo
     let loaded={g:false,i:false,c:false,l:false};
     function checkLoaded(){if(loaded.g&&loaded.i&&loaded.c&&loaded.l){document.getElementById('ldr').style.display='none';document.getElementById('app').style.display='block';render();ensureMe();}}
-    S.db.ref('gastos').on('value',s=>{S.gastos=s.val()||{};loaded.g=true;checkLoaded();render();},()=>{});
-    S.db.ref('ingresos').on('value',s=>{S.ingresos=s.val()||{};loaded.i=true;checkLoaded();render();},()=>{});
-    S.db.ref('cierres').on('value',s=>{S.cierres=s.val()||{};loaded.c=true;checkLoaded();render();},()=>{});
-    S.db.ref('liquidaciones').on('value',s=>{S.liquidaciones=s.val()||{};loaded.l=true;checkLoaded();render();},()=>{});
+    const errFB=()=>{document.getElementById('ldr').style.display='none';toast('⚠️ Sin permiso en Firebase: revisa Authentication y reglas');};
+    const start=()=>{
+      S.db.ref('gastos').on('value',s=>{S.gastos=s.val()||{};loaded.g=true;checkLoaded();render();},errFB);
+      S.db.ref('ingresos').on('value',s=>{S.ingresos=s.val()||{};loaded.i=true;checkLoaded();render();},errFB);
+      S.db.ref('cierres').on('value',s=>{S.cierres=s.val()||{};loaded.c=true;checkLoaded();render();},errFB);
+      S.db.ref('liquidaciones').on('value',s=>{S.liquidaciones=s.val()||{};loaded.l=true;checkLoaded();render();},errFB);
+    };
+    // Login anónimo: permite reglas "auth != null". Si aún no está activado en Firebase, sigue igual que antes.
+    firebase.auth().signInAnonymously().then(start,e=>{console.warn('Auth anónima no disponible:',e&&e.code);start();});
   }catch(e){
     document.getElementById('ldr').style.display='none';
     document.getElementById('setup').style.display='block';
@@ -612,7 +619,7 @@ function eH(g){
   const lb=(esPersonal?`Personal (${g.pago})`:`F:${pF}% V:${pV}% · pagó ${g.pago}`)+` · ✍️ ${quienIng}`;
   const bc=g.cat==='Necesidad'?'bn':g.cat==='Gusto'?'bg2':'ba';
   const fd=g.fecha?g.fecha.split('-').reverse().join('/'):'';
-  return `<div class="ei" onclick="delG('${g.id}')"><div class="eic" style="background:${cbg(g.cat)}">${EM[g.sub]||'📦'}</div><div class="ein"><div class="en">${g.desc}</div><div class="em">${fd}${hora(g)} · ${lb}</div></div><div class="er"><div class="ea">${fmt(ms)}</div><div class="eb ${bc}">${g.cat}</div></div></div>`;
+  return `<div class="ei" onclick="openEdit('${g.id}')"><div class="eic" style="background:${cbg(g.cat)}">${EM[g.sub]||'📦'}</div><div class="ein"><div class="en">${g.desc}</div><div class="em">${fd}${hora(g)} · ${lb}${g.editadoTs?' · ✏️ editado':''}</div></div><div class="er"><div class="ea">${fmt(ms)}</div><div class="eb ${bc}">${g.cat}</div></div></div>`;
 }
 
 // ══════════════════════════════════════
@@ -709,8 +716,13 @@ function rRes(){
     return `<div class="pc"><div class="pch"><div class="pcn" style="color:var(--${col}d)">👤 ${nom}</div><div class="pcp">${tp}% del ingreso · ${fmt(ingreso)}</div></div>
     ${cats.map(([l,v,mx])=>{const p2=pct(v,mx);const e=p2<=100?'✅':p2<=115?'⚠️':'🔴';return `<div class="prow"><div class="prl"><span>${l} ${e}</span><span>${fmt(v)} / ${fmt(mx)}</span></div><div class="prb"><div class="bf" style="width:${p2}%;background:${brc(p2)}"></div></div></div>`;}).join('')}</div>`;
   }
-  const aF=garr().filter(g=>g.cat==='Ahorro').reduce((s,g)=>s+(g.pago==='Felipe'?g.monto*(1-g.pctOtro/100):g.monto*(g.pctOtro/100)),0);
-  const aV=garr().filter(g=>g.cat==='Ahorro').reduce((s,g)=>s+(g.pago==='Vannia'?g.monto*(1-g.pctOtro/100):g.monto*(g.pctOtro/100)),0);
+  const shareOf=(g,per)=>{
+    if(g.pctF!==undefined) return per==='f'?g.pctF:g.pctV;
+    const esNom=g.pago===DEF[per].nom;
+    return esNom?(100-(g.pctOtro||0)):(g.pctOtro||0);
+  };
+  const aF=garr().filter(g=>g.cat==='Ahorro').reduce((s,g)=>s+g.monto*shareOf(g,'f')/100,0);
+  const aV=garr().filter(g=>g.cat==='Ahorro').reduce((s,g)=>s+g.monto*shareOf(g,'v')/100,0);
 
   // Botón cerrar mes (disponible en cualquier momento)
   const hasCierre=S.cierres[mk];
@@ -900,6 +912,7 @@ function setV(v){
   if(v==='hist') rHist();if(v==='res') rRes();if(v==='liq') rLiq();if(v==='cierres') rCierres();
 }
 function openM(){
+  resetModalMode();
   const nom=DEF[S.per].nom;
   document.querySelectorAll('#cwho .chip').forEach(c=>{c.className='chip'+(c.dataset.v===nom?' cw':'');});
   S.form.who=nom;
@@ -910,13 +923,46 @@ function openM(){
   document.getElementById('mo').classList.add('open');
   setTimeout(()=>document.getElementById('im').focus(),300);
 }
+function resetModalMode(){
+  S.editId=null;
+  document.getElementById('modal-title').textContent='Nuevo gasto';
+  document.getElementById('btn-save').textContent='Guardar gasto';
+  document.getElementById('btn-del').style.display='none';
+}
 function closeM(){
   document.getElementById('mo').classList.remove('open');
+  resetModalMode();
   document.getElementById('im').value='';document.getElementById('id2').value='';
   document.querySelectorAll('#mo .chip').forEach(c=>{if(c.dataset.v) c.className='chip';});
   S.form={cat:null,sub:null,who:S.per==='f'?'Felipe':'Vannia'};
   const nom=DEF[S.per].nom;
   if(nom==='Felipe') setSplit(100,0); else setSplit(0,100);
+}
+function openEdit(id){
+  const g=S.gastos[id];if(!g) return;
+  let pF,pV;
+  if(g.pctF!==undefined){pF=g.pctF;pV=g.pctV;}
+  else{if(g.pago==='Felipe'){pF=100-(g.pctOtro||0);pV=g.pctOtro||0;}else{pV=100-(g.pctOtro||0);pF=g.pctOtro||0;}}
+  S.editId=id;
+  S.form={cat:g.cat,sub:g.sub,who:g.pago};
+  document.getElementById('im').value=g.monto;
+  document.getElementById('id2').value=g.desc;
+  const cc={Necesidad:'cn',Gusto:'cg',Ahorro:'ca'};
+  document.querySelectorAll('#ccat .chip').forEach(c=>{c.className='chip'+(c.dataset.v===g.cat?' '+cc[g.cat]:'');});
+  document.querySelectorAll('#csub .chip').forEach(c=>{c.className='chip'+(c.dataset.v===g.sub?' cs':'');});
+  document.querySelectorAll('#cwho .chip').forEach(c=>{c.className='chip'+(c.dataset.v===g.pago?' cw':'');});
+  setSplit(pF,pV);
+  document.getElementById('modal-title').textContent='Editar gasto';
+  document.getElementById('modal-mes-lbl').textContent=g.fecha?'— '+g.fecha.split('-').reverse().join('/'):'';
+  document.getElementById('btn-save').textContent='Guardar cambios';
+  document.getElementById('btn-del').style.display='block';
+  document.getElementById('mo').classList.add('open');
+}
+function delEdit(){
+  const id=S.editId,g=S.gastos[id];if(!g) return;
+  if(confirm(`¿Eliminar "${g.desc}" (${fmt(g.monto)})?`)){
+    S.db.ref('gastos/'+id).remove().then(()=>{closeM();toast('🗑️ Eliminado');}).catch(()=>toast('⚠️ Error'));
+  }
 }
 function selC(t,el,cls){document.querySelectorAll('#c'+(t==='cat'?'cat':'sub')+' .chip').forEach(c=>{c.className='chip';});el.className='chip '+cls;S.form[t]=el.dataset.v;}
 function selW(el){document.querySelectorAll('#cwho .chip').forEach(c=>{c.className='chip';});el.className='chip cw';S.form.who=el.dataset.v;// Al cambiar quién pagó, resetear a personal por defecto
@@ -961,6 +1007,12 @@ function saveG(){
   if(!S.form.sub){toast('⚠️ Selecciona subcategoría');return;}
   if(Math.abs(pctF+pctV-100)>1){toast('⚠️ Los % deben sumar 100');return;}
   if(!ME){openWho();toast('⚠️ Primero indica quién eres');return;}
+  if(S.editId){
+    // Se conservan id, ts, fecha, mes e ingresadoPor originales (así no se altera la liquidación ni el mes)
+    S.db.ref('gastos/'+S.editId).update({desc,cat:S.form.cat,sub:S.form.sub,pago:S.form.who,monto,pctF,pctV,editadoPor:ME,editadoTs:Date.now()})
+      .then(()=>{closeM();toast('✅ Gasto actualizado');}).catch(()=>toast('⚠️ Error al actualizar'));
+    return;
+  }
   const ts=Date.now();
   const id=ts.toString();
   S.db.ref('gastos/'+id).set({id,ts,fecha:td(),mes:getMK(S.mo),desc,cat:S.form.cat,sub:S.form.sub,pago:S.form.who,ingresadoPor:ME,monto,pctF,pctV})
