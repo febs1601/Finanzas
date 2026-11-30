@@ -286,7 +286,7 @@ html,body{height:100%;background:#F0F2F5;font-family:-apple-system,'Segoe UI',sa
         <div class="mc-extra"><span class="mc-pot" id="paho"></span></div>
       </div>
       <div class="mc">
-        <div class="ml2">Total</div>
+        <div class="ml2">Total gastado</div>
         <div class="mv" id="mtot">$0</div>
         <div class="ms" id="mstot"></div>
         <div class="bw"><div class="bf" id="btot"></div></div>
@@ -596,6 +596,9 @@ const EM={Alimentación:'🍽️',Arriendo:'🏠',Supermercado:'🛒',Transporte
 const cbg=c=>c==='Necesidad'?'var(--tl)':c==='Gusto'?'var(--pl)':'var(--bl)';
 const brc=p=>p>100?'var(--r)':p>85?'var(--a)':'var(--t)';
 
+const tsG=g=>g.ts||Number(g.id)||0;
+const ordG=(a,b)=>(tsG(b)-tsG(a))||(b.fecha||'').localeCompare(a.fecha||'');
+function hora(g){const t=tsG(g);return t?' '+new Date(t).toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit',hour12:false}):'';}
 function eH(g){
   // Calcular pctF y pctV (soportar ambos formatos)
   let pF,pV;
@@ -609,7 +612,7 @@ function eH(g){
   const lb=(esPersonal?`Personal (${g.pago})`:`F:${pF}% V:${pV}% · pagó ${g.pago}`)+` · ✍️ ${quienIng}`;
   const bc=g.cat==='Necesidad'?'bn':g.cat==='Gusto'?'bg2':'ba';
   const fd=g.fecha?g.fecha.split('-').reverse().join('/'):'';
-  return `<div class="ei" onclick="delG('${g.id}')"><div class="eic" style="background:${cbg(g.cat)}">${EM[g.sub]||'📦'}</div><div class="ein"><div class="en">${g.desc}</div><div class="em">${fd} · ${lb}</div></div><div class="er"><div class="ea">${fmt(ms)}</div><div class="eb ${bc}">${g.cat}</div></div></div>`;
+  return `<div class="ei" onclick="delG('${g.id}')"><div class="eic" style="background:${cbg(g.cat)}">${EM[g.sub]||'📦'}</div><div class="ein"><div class="en">${g.desc}</div><div class="em">${fd}${hora(g)} · ${lb}</div></div><div class="er"><div class="ea">${fmt(ms)}</div><div class="eb ${bc}">${g.cat}</div></div></div>`;
 }
 
 // ══════════════════════════════════════
@@ -655,10 +658,10 @@ function rHome(){
   // Ahorro potencial = ingreso - nec gastado - gus gastado - aho ya registrado
   const ahorPot=Math.max(0, ing - g.nec - g.gus - g.aho);
 
-  [['nec',g.nec,m.nec],['gus',g.gus,m.gus],['aho',g.aho,m.aho],['tot',g.tot,ing]].forEach(([k,v,mx])=>{
+  [['nec',g.nec,m.nec],['gus',g.gus,m.gus],['aho',g.aho,m.aho],['tot',g.nec+g.gus,ing]].forEach(([k,v,mx])=>{
     const p2=pct(v,mx);
     document.getElementById('m'+k).textContent=fmt(v);
-    document.getElementById('ms'+k).textContent=k==='tot'?p2+'% del ingreso':'de '+fmt(mx);
+    document.getElementById('ms'+k).textContent=k==='tot'?p2+'% del ingreso (necesid. + gustos)':'de '+fmt(mx);
     const b=document.getElementById('b'+k);b.style.width=p2+'%';b.style.background=brc(p2);
   });
   // Faltante en necesidades y gustos
@@ -670,7 +673,7 @@ function rHome(){
   document.getElementById('paho').textContent=ahorPot>0?`Potencial: ${fmt(ahorPot)}`:'';
   document.getElementById('ptot').textContent=`Ahorro potencial: ${fmt(ahorPot)}`;
   const nom=DEF[per].nom,otro=per==='f'?'Vannia':'Felipe';
-  const rel=garr().filter(g2=>g2.mes===mk&&(g2.pago===nom||(g2.pctOtro>0&&g2.pago===otro))).sort((a,b)=>b.fecha.localeCompare(a.fecha)).slice(0,5);
+  const rel=garr().filter(g2=>g2.mes===mk&&(g2.pago===nom||(g2.pctOtro>0&&g2.pago===otro))).sort(ordG).slice(0,5);
   document.getElementById('rec').innerHTML=rel.length?rel.map(eH).join(''):`<div class="empty"><div class="ei2">📝</div><div class="et">Sin gastos este mes</div><div class="esb">Toca + para registrar</div></div>`;
 }
 
@@ -691,8 +694,10 @@ function rLB(){
 }
 
 function rHist(){
-  const todos=garr().filter(g=>g.mes===getMK(S.mo)).sort((a,b)=>b.fecha.localeCompare(a.fecha));
-  document.getElementById('all').innerHTML=todos.length?todos.map(eH).join(''):`<div class="empty"><div class="ei2">📋</div><div class="et">Sin gastos</div></div>`;
+  const todos=garr().filter(g=>g.mes===getMK(S.mo)).sort(ordG);
+  const cp=calcP(S.per);
+  const resumen=todos.length?`<div class="mc" style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center"><div><div class="ml2" style="margin-bottom:0">Total gastado en el mes</div><div class="ms">Necesidades + gustos (sin ahorro)</div></div><div class="mv">${fmt(cp.nec+cp.gus)}</div></div>`:'';
+  document.getElementById('all').innerHTML=todos.length?resumen+todos.map(eH).join(''):`<div class="empty"><div class="ei2">📋</div><div class="et">Sin gastos</div></div>`;
 }
 
 function rRes(){
